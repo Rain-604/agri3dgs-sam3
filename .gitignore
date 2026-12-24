@@ -1,0 +1,44 @@
+# Python caches and packaging
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+
+# Virtual and Conda environments
+.venv/
+venv/
+env/
+conda-meta/
+
+# IDE and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Large datasets, model checkpoints, and generated 3DGS/COLMAP outputs
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.ply
+*.db
+*.db-shm
+*.db-wal
+output/
+distorted/
+sparse/
+stereo/
+runs/
+events.out.tfevents.*
+run-colmap-geometric.sh
+run-colmap-photometric.sh
+*.log
