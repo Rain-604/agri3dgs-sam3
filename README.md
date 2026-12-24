@@ -4,7 +4,7 @@
 
 This repository provides a cleaned, GitHub-ready codebase for agricultural 3D scene reconstruction and open-vocabulary semantic segmentation combining **3D Gaussian Splatting (3DGS)**—version-aligned to [`yhyhdyb/vast-gaussian-splatting`](https://github.com/yhyhdyb/vast-gaussian-splatting)—with **Meta's Segment Anything Model 3 (SAM 3)**.
 
-The workflow targets multi-view agricultural imagery—specifically **Dogtooth strawberry datasets** (`hemispherical_lightfields` and `survey_scans`) and **EPS drone footage**—covering Structure-from-Motion (SfM) calibration with COLMAP, batch and single-scene 3DGS training, training-variant comparisons, quantitative and visual render evaluation, tiled 2D render segmentation, and depth-buffered 3D Gaussian point cloud segmentation.
+The workflow targets multi-view agricultural imagery—specifically **strawberry datasets** (`hemispherical_lightfields` and `survey_scans`) —covering Structure-from-Motion (SfM) calibration with COLMAP, batch and single-scene 3DGS training, training-variant comparisons, quantitative and visual render evaluation, tiled 2D render segmentation, and depth-buffered 3D Gaussian point cloud segmentation.
 
 The `Source_Code/` directory is organised into two self-contained modules:
 
