@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Interactive WebGL 3D Gaussian Splatting viewer for agricultural scenes with VS-Splat geometry confidence filtering, expected depth and confidence maps, live cursor probing, and filtered PLY export."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <title>Agri3DGS Viewer — Depth &amp; Confidence Inspector</title>
+  </head>
+  <body>
+    <div id="app">
+      <main id="viewport-stage" aria-label="3D Gaussian Splatting Viewport">
+        <canvas id="mirror-canvas" aria-hidden="true"></canvas>
+        <div id="split-divider" aria-hidden="true"></div>
+        <div id="panel-label-left" class="panel-badge" aria-hidden="true">Depth Map</div>
+        <div id="panel-label-right" class="panel-badge" aria-hidden="true">RGB Reference</div>
+        <div id="sync-crosshair" aria-hidden="true"></div>
+      </main>
+
+      <header id="toolbar" role="toolbar" aria-label="Viewer Controls">
+        <div class="toolbar-brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <h1 class="brand-title">Agri3DGS</h1>
+        </div>
+
+        <div class="toolbar-sep" aria-hidden="true"></div>
+
+        <button id="upload-btn" class="btn btn-primary" title="Open a 3DGS model file">
+          Open File
+        </button>
+        <input id="file-input" type="file" accept=".ply,.spz,.sog,.splat,.ksplat" hidden />
+
+        <div class="mode-group" role="group" aria-label="View Mode">
+          <button id="mode-rgb" class="btn btn-mode active" data-mode="rgb" title="RGB Splatting (Key 1)">RGB</button>
+          <button id="mode-depth" class="btn btn-mode" data-mode="depth" title="Expected Depth Map (Key 2)">Depth</button>
+          <button id="mode-conf" class="btn btn-mode" data-mode="conf" title="VS-Splat Confidence Map (Key 3)">Confidence</button>
+          <button id="mode-pip" class="btn btn-mode" data-mode="pip" title="RGB with Depth Picture-in-Picture (Key 4)">PiP</button>
+        </div>
+
+        <div class="toolbar-sep" aria-hidden="true"></div>
+
+        <button id="flip-btn" class="btn btn-ghost" title="Flip 180° around X axis (Key F)">Flip</button>
+        <button id="reset-btn" class="btn btn-ghost" title="Reset camera framing (Key R)">Reset</button>
+        <button id="export-ply-btn" class="btn btn-ghost" title="Export confidence-filtered binary .ply" disabled>
+          Export .ply
+        </button>
+        <button id="screenshot-btn" class="btn btn-ghost" title="Save viewport screenshot as PNG (Key P)">
+          PNG
+        </button>
+
+        <div class="toolbar-sep" aria-hidden="true"></div>
+
+        <button id="inspector-toggle-btn" class="btn btn-ghost active" aria-expanded="true" title="Toggle Inspector Panel (Key I)">
+          Inspector
+        </button>
+      </header>
+
+      <aside id="inspector" aria-label="Inspection Parameters">
+        <section class="inspector-section">
+          <div class="section-header">
+            <h2>VS-Splat Confidence Filter</h2>
+            <span id="conf-val" class="mono-pill">0.50</span>
+          </div>
+          <label class="range-row" for="conf-slider">
+            <span>Min &sigma; threshold</span>
+            <input id="conf-slider" type="range" min="0" max="0.95" step="0.05" value="0.50" />
+          </label>
+          <p class="helper-text">
+            Modulates opacity (o&#771; = &sigma;&middot;o) and hides splats with &sigma; &le; threshold.
+          </p>
+        </section>
+
+        <section class="inspector-section">
+          <div class="section-header">
+            <h2>Depth &amp; Colormap</h2>
+            <span id="depth-range-val" class="mono-pill">4.0 m</span>
+          </div>
+          <label class="range-row" for="depth-range">
+            <span>Depth span</span>
+            <input id="depth-range" type="range" min="0.1" max="15" step="0.1" value="4.0" />
+          </label>
+          <label class="select-row" for="colormap-select">
+            <span>Colormap</span>
+            <select id="colormap-select">
+              <option value="0" selected>Turbo</option>
+              <option value="1">Viridis</option>
+              <option value="2">Inferno</option>
+              <option value="3">Grayscale</option>
+            </select>
+          </label>
+          <label id="auto-range-wrap" class="check-row">
+            <input id="auto-range" type="checkbox" checked />
+            <span>Auto depth range (2nd–98th pct)</span>
+          </label>
+        </section>
+
+        <section id="view-options" class="inspector-section" hidden>
+          <div class="section-header">
+            <h2>Metric Overlay</h2>
+          </div>
+          <label class="check-row">
+            <input id="dot-mode" type="checkbox" checked />
+            <span>Sparse Gaussian dots on RGB</span>
+          </label>
+          <label class="check-row">
+            <input id="side-by-side" type="checkbox" checked />
+            <span>Side-by-side RGB reference</span>
+          </label>
+          <label class="range-row" for="dot-size">
+            <span>Dot size <strong id="dot-size-val" class="mono-inline">2.0px</strong></span>
+            <input id="dot-size" type="range" min="1" max="6" step="0.5" value="2" />
+          </label>
+          <label class="range-row" for="dot-density">
+            <span>Dot density <strong id="dot-density-val" class="mono-inline">100%</strong></span>
+            <input id="dot-density" type="range" min="1" max="100" step="1" value="100" />
+          </label>
+        </section>
+
+        <section class="inspector-section shortcuts-section">
+          <div class="section-header">
+            <h2>Shortcuts</h2>
+          </div>
+          <div class="shortcut-grid">
+            <span><kbd>1</kbd>–<kbd>4</kbd> View modes</span>
+            <span><kbd>F</kbd> Flip 180°</span>
+            <span><kbd>R</kbd> Reset view</span>
+            <span><kbd>S</kbd> Split view</span>
+            <span><kbd>D</kbd> Dots / Map</span>
+            <span><kbd>P</kbd> Screenshot</span>
+            <span><kbd>I</kbd> Inspector</span>
+            <span><kbd>H</kbd> Toggle HUD</span>
+          </div>
+        </section>
+      </aside>
+
+      <section id="hud" aria-label="Colorbar and Live Probe">
+        <div class="hud-top">
+          <span id="status" class="status-text">No scene loaded</span>
+          <span id="fps-readout" class="fps-badge">-- FPS</span>
+        </div>
+        <div id="colorbar"></div>
+        <div class="colorbar-labels">
+          <span id="legend-min">Near (0.50m)</span>
+          <span id="legend-max">Far (4.50m)</span>
+        </div>
+        <div id="probe-readout">Hover over the scene to inspect Depth &amp; Confidence</div>
+      </section>
+
+      <section id="empty-state" aria-label="Load a 3DGS Scene">
+        <div class="empty-card">
+          <p class="empty-eyebrow">3D Gaussian Splatting Inspector</p>
+          <h2 class="empty-heading">Drop a 3DGS scene to inspect</h2>
+          <p class="empty-desc">
+            Analyse RGB reconstructions alongside real-time expected depth, VS-Splat geometry confidence (&sigma;),
+            side-by-side comparison, and floater-pruned PLY export.
+          </p>
+          <div class="empty-actions">
+            <button id="empty-open-btn" class="btn btn-primary btn-lg">Open .ply / .splat File</button>
+          </div>
+          <p class="empty-formats">
+            Full depth &amp; confidence analysis: <code>.ply</code> &middot; RGB rendering: <code>.spz</code>, <code>.sog</code>, <code>.splat</code>, <code>.ksplat</code>
+          </p>
+        </div>
+      </section>
+
+      <div id="drop-overlay" aria-hidden="true">
+        <div class="drop-box">Drop 3DGS file to analyse Depth &amp; Confidence</div>
+      </div>
+
+      <div id="toast" role="status" aria-live="polite"></div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

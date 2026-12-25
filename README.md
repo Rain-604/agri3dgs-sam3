@@ -6,10 +6,11 @@ This repository provides a cleaned, GitHub-ready codebase for agricultural 3D sc
 
 The workflow targets multi-view agricultural imagery—specifically **strawberry datasets** (`hemispherical_lightfields` and `survey_scans`) —covering Structure-from-Motion (SfM) calibration with COLMAP, batch and single-scene 3DGS training, training-variant comparisons, quantitative and visual render evaluation, tiled 2D render segmentation, and depth-buffered 3D Gaussian point cloud segmentation.
 
-The `Source_Code/` directory is organised into two self-contained modules:
+The `Source_Code/` directory is organised into three self-contained modules:
 
 1. **`Source_Code/3DGS/`** — Batch and single-scene orchestration scripts (`3dgs_pipeline.py`, `automate.py`, `automate_EPS.py`) paired with `gaussian-splatting/`, whose core packages (`scene/`, `arguments/`, `gaussian_renderer/`, `utils/`, `lpipsPyTorch/`, `main.py`, `mytrain.py`, `convert.py`, `train.py`, `render.py`, `metrics.py`, `full_eval.py`) are aligned directly to [`yhyhdyb/vast-gaussian-splatting`](https://github.com/yhyhdyb/vast-gaussian-splatting), together with cleaned-up custom variant training, evaluation, and visual comparison tools.
 2. **`Source_Code/sam3/`** — The Meta SAM 3 Python package alongside cleaned CLI tools for multi-view depth-buffered 3DGS `.ply` segmentation (`segment_3dgs.py`) and tiled 2D rendered-image segmentation (`segment_render.py`).
+3. **`Source_Code/viewer/`** — Interactive WebGL 3DGS Depth & Confidence Viewer (Vite + Three.js + Spark 2.x) with VS-Splat geometry confidence filtering, front-biased WBOIT expected depth/confidence heatmaps, side-by-side comparison, dual-panel live cursor probing, screenshot capture, and physically pruned `.ply` export.
 
 ---
 
@@ -19,6 +20,7 @@ The `Source_Code/` directory is organised into two self-contained modules:
 - **Maintain full API compatibility with `yhyhdyb/vast-gaussian-splatting`** so all custom pipelines, variant training scripts, rendering scripts, and VastGaussian tile-cropping/partitioning components share a single consistent 3DGS backend (`GaussianModel`, `Scene`, `gaussian_renderer`, `arguments`, `utils`, and `lpipsPyTorch`).
 - **Evaluate and compare 3DGS training variants** quantitatively (Raw PSNR, Non-Glare PSNR, SSIM, and VGG LPIPS) and visually (side-by-side contact sheets with 4x amplified L1 error maps).
 - **Segment agricultural targets in 2D and 3D** using SAM 3 text prompts (e.g., `"strawberry"`, `"ripe red strawberry"`, `"unripe green strawberry"`, `"strawberry flower"`, `"leaf"`) via overlapping square-tile 2D inference and depth-buffered multi-view 3D Gaussian voting.
+- **Inspect and prune reconstructed 3DGS `.ply` models interactively in the browser** via real-time RGB splatting, expected depth/confidence visualization, VS-Splat confidence thresholding, and pruned `.ply` export.
 
 ---
 
@@ -42,6 +44,10 @@ The `Source_Code/` directory is organised into two self-contained modules:
   - Runs SAM 3 (`bfloat16` CUDA autocast) on strided scene cameras, projects 3D Gaussians into each camera, applies a GPU depth buffer (`scatter_reduce_` with `amin` + relative depth margin) to exclude occluded background Gaussians, votes across views, and exports a filtered binary `.ply` plus a 2D preview overlay.
 - **Tiled 2D Render Segmentation (`Source_Code/sam3/segment_render.py`)**:
   - Splits wide/high-resolution renders into overlapping square tiles (`--tile-size 512`, `--overlap 0.25`) so small strawberries remain detectable after SAM 3's square resizing, writing per-prompt binary masks, `overlay.png`, and `cutout.png` (RGBA).
+- **Interactive WebGL 3DGS Depth & Confidence Viewer (`Source_Code/viewer/`)**:
+  - Renders `.ply`, `.spz`, `.sog`, `.splat`, and `.ksplat` models via `@sparkjsdev/spark` 2.x and Three.js.
+  - Parses binary `.ply` models directly in the browser, reads explicit `confidence`/`sigma` properties or estimates VS-Splat confidence via a $48^3$ voxel opacity occupancy grid and floater scale-compactness penalty (NaN-safe).
+  - Runs a custom front-biased WBOIT GPU shader pass (`Float32` render target with `HalfFloat` fallback) for expected depth and confidence maps, plus anti-aliased circular sparse dots, 4 synced colormaps (`Turbo`, `Viridis`, `Inferno`, `Grayscale`), 2nd–98th percentile auto depth range, RGB + Depth Picture-in-Picture, side-by-side RGB reference with full-stage orbiting and dual-panel synchronized probe crosshair, PNG screenshots, and physically pruned `.ply` export.
 
 ---
 
@@ -96,14 +102,28 @@ The `Source_Code/` directory is organised into two self-contained modules:
     │       ├── run_all.sh                     # Single-scene baseline vs. mask variant training & comparison
     │       ├── run_all_compare.sh             # Batch multi-scene baseline vs. variant comparison
     │       └── run_drone_variants.sh          # EPS drone variant ablation and optional failure_tools diagnostics
-    └── sam3/
-        ├── segment_3dgs.py                    # CLI for multi-view SAM 3 depth-buffered 3DGS .ply filtering
-        ├── segment_render.py                  # CLI for tiled 2D SAM 3 text-prompted render segmentation
-        ├── pyproject.toml                     # SAM 3 package metadata and dependencies
-        ├── MANIFEST.in                        # Package data manifest
-        ├── LICENSE                            # Upstream Meta SAM License
-        ├── README.md                          # Upstream Meta SAM 3 README
-        └── sam3/                              # Meta SAM 3 Python package (model, agent, eval, perflib, sam, train, assets)
+    ├── sam3/
+    │   ├── segment_3dgs.py                    # CLI for multi-view SAM 3 depth-buffered 3DGS .ply filtering
+    │   ├── segment_render.py                  # CLI for tiled 2D SAM 3 text-prompted render segmentation
+    │   ├── pyproject.toml                     # SAM 3 package metadata and dependencies
+    │   ├── MANIFEST.in                        # Package data manifest
+    │   ├── LICENSE                            # Upstream Meta SAM License
+    │   ├── README.md                          # Upstream Meta SAM 3 README
+    │   └── sam3/                              # Meta SAM 3 Python package (model, agent, eval, perflib, sam, train, assets)
+    └── viewer/
+        ├── index.html                         # Semantic HTML5 shell for the WebGL 3DGS viewer
+        ├── package.json                       # Vite + Three.js + @sparkjsdev/spark manifest
+        ├── package-lock.json                  # Pinned npm dependency lockfile
+        ├── vite.config.js                     # Vite 8 configuration
+        ├── public/
+        │   └── favicon.svg                    # SVG favicon
+        └── src/
+            ├── main.js                        # Viewer entry point & optional public/scene.ply auto-loader
+            ├── plyParser.js                   # NaN-safe binary PLY parser, VS-Splat confidence estimator & pruned PLY exporter
+            ├── shaders.js                     # 4 synced colormaps, front-biased WBOIT shader, circular dots & post-pass
+            ├── viewerEngine.js                # Three.js + Spark 2.x multi-pass engine, Float32 target, dual-panel probe & PNG capture
+            ├── ui.js                          # Toolbar, collapsible inspector, keyboard shortcuts, HUD & file exports
+            └── style.css                      # Precision-instrument dark UI stylesheet
 ```
 
 > **Code Cleanup & Version Alignment Summary:**
@@ -111,15 +131,17 @@ The `Source_Code/` directory is organised into two self-contained modules:
 > - Vectorized the per-point Python loop in `scene/__init__.py` (`Scene.save()`) with NumPy masking while keeping exact bounding-box cropping behaviour.
 > - Fixed `automate.py` (`SyntaxError` on line 21 and undefined `DEFAULT_SCENE`/`DEFAULT_MODEL`), restored proper `--SiftExtraction.use_gpu` / `--SiftMatching.use_gpu` flags in `convert.py`, added `--disable_viewer` to `train.py`, removed the duplicate `train_sharp.py` and COLMAP-generated `run-colmap-*.sh` files, and replaced hardcoded cluster/personal paths across all custom Python and Bash scripts with clean CLI arguments and environment variables.
 > - Renamed typo filenames cleanly (`3dgs_pipline.py` → `3dgs_pipeline.py`, `train_varient.py` → `train_variant.py`, `segmentaion.py` → `segment_3dgs.py`) and updated all internal shell scripts to match.
+> - Refactored the monolithic 978-line 3DGS viewer into modular ES modules (`Source_Code/viewer/src/`), upgraded WBOIT accumulation to Float32 with front-biased depth weighting, added full-stage OrbitControls & dual-panel cursor probing with a synchronized reticle, added 4 colormaps, PNG capture, and physically pruned `.ply` export, and removed unused Vite boilerplate.
 
 ---
 
 ## Technologies and Libraries Used
 
-- **Languages & Runtime**: Python 3, Bash
+- **Languages & Runtime**: Python 3, Bash, JavaScript (ES Modules), GLSL, HTML5/CSS3, Node.js
 - **Deep Learning & Computer Vision**: PyTorch, TorchVision, CUDA (`diff-gaussian-rasterization`, `simple-knn` for 3DGS; `bfloat16` autocast for SAM 3), Pillow (`PIL`), NumPy, `timm`
 - **3D Reconstruction & Point Clouds**: 3D Gaussian Splatting ([`yhyhdyb/vast-gaussian-splatting`](https://github.com/yhyhdyb/vast-gaussian-splatting)), COLMAP CLI, `pycolmap` (optional), `plyfile`
 - **Segmentation Foundation Model**: Meta SAM 3 (`sam3`, `huggingface_hub`, `ftfy`, `regex`, `iopath`, bundled BPE vocabulary `sam3/assets/bpe_simple_vocab_16e6.txt.gz`)
+- **Interactive WebGL Viewer**: Vite 8 (`vite`), Three.js (`three`), Spark 2.x (`@sparkjsdev/spark`), custom WebGL2 GLSL shaders
 - **Evaluation & Logging**: `lpipsPyTorch` (bundled in `Source_Code/3DGS/gaussian-splatting/lpipsPyTorch/`), TensorBoard (`torch.utils.tensorboard`), `tqdm`
 - **External CLI Tools**: `colmap`, ImageMagick (`magick`, optional for `--resize`)
 
@@ -127,7 +149,7 @@ The `Source_Code/` directory is organised into two self-contained modules:
 
 ## Installation Instructions
 
-Because `yhyhdyb/vast-gaussian-splatting` (3DGS) and Meta SAM 3 target different PyTorch/CUDA stacks, set up **two separate Conda environments** (`gsplat` and `sam3`).
+Because `yhyhdyb/vast-gaussian-splatting` (3DGS) and Meta SAM 3 target different PyTorch/CUDA stacks, set up **two separate Conda environments** (`gsplat` and `sam3`), plus Node.js for the WebGL viewer.
 
 ### 1. Clone the Repository
 
@@ -194,6 +216,15 @@ pip install -e .
 
 Request access to [`facebook/sam3`](https://huggingface.co/facebook/sam3) on Hugging Face, then either download `sam3.pt` locally (pass via `--checkpoint /path/to/sam3.pt` or `export SAM3_CKPT=/path/to/sam3.pt`) or authenticate with `hf auth login` and pass `--load-from-hf`.
 
+### 4. Set Up the WebGL 3DGS Viewer (`Source_Code/viewer/`)
+
+Requires Node.js 20+ and a WebGL2-capable browser:
+
+```bash
+cd Source_Code/viewer
+npm ci
+```
+
 ---
 
 ## Dependencies
@@ -216,6 +247,13 @@ Request access to [`facebook/sam3`](https://huggingface.co/facebook/sam3) on Hug
 - **Core Python dependencies** (`Source_Code/sam3/pyproject.toml`):
   - `timm>=1.0.17`, `numpy>=1.26,<2`, `tqdm`, `ftfy==6.1.1`, `regex`, `iopath>=0.1.10`, `typing_extensions`, `huggingface_hub`, `Pillow`, `setuptools` (`pkg_resources` loads `sam3/assets/bpe_simple_vocab_16e6.txt.gz`).
 - **Pretrained weights**: Local `sam3.pt` checkpoint or authenticated Hugging Face access to `facebook/sam3`.
+
+### 3. WebGL 3DGS Viewer (`Source_Code/viewer/`)
+
+- **Runtime**: Node.js 20+ (tested on Node 22) and a modern WebGL2 browser (Chrome, Edge, Firefox, or Safari).
+- **npm packages** (`Source_Code/viewer/package.json`):
+  - Runtime: `three` (`^0.187.0`), `@sparkjsdev/spark` (`^2.4.0`)
+  - Build/Dev: `vite` (`^8.4.0`), `@vitejs/devtools`, `@vitejs/devtools-vite`, `@vitejs/devtools-rolldown`
 
 ---
 
@@ -369,6 +407,18 @@ python Source_Code/sam3/segment_3dgs.py \
 
 `--images-dir` may be omitted if the `source_path` stored inside `<model-dir>/cfg_args` is accessible on the current machine.
 
+### 7. Launch the Interactive WebGL 3DGS Viewer (`Source_Code/viewer/`)
+
+```bash
+cd Source_Code/viewer
+npm run dev
+```
+
+Open the local URL printed by Vite in a WebGL2 browser, then drag-and-drop any trained `.ply` (e.g., `point_cloud.ply` or `point_cloud_strawberry.ply`) or click **Open File**. Optionally place a default file at `Source_Code/viewer/public/scene.ply` to auto-load it on startup.
+
+- **Keyboard shortcuts**: `1` RGB, `2` Depth Map, `3` Confidence Map, `4` RGB + Depth PiP, `F` Flip 180°, `R` Reset camera, `S` Toggle side-by-side split view, `D` Toggle sparse dots vs. continuous heatmap, `I` Toggle Inspector, `H` Hide/Show HUD, `P` Save PNG screenshot.
+- **Exporting a pruned `.ply`**: Adjust the **Min σ threshold** slider to hide low-confidence floaters, then click **Export .ply** to download a compact binary `.ply` containing only Gaussians with $\sigma > \text{threshold}$.
+
 ---
 
 ## Explanation of Important Source Code Files
@@ -392,6 +442,10 @@ python Source_Code/sam3/segment_3dgs.py \
 | `Source_Code/3DGS/gaussian-splatting/run_all.sh`, `run_all_compare.sh`, `run_drone_variants.sh` | Portable Bash pipelines automating baseline/variant training, rendering, metric computation, and comparison sheet generation. |
 | `Source_Code/sam3/segment_3dgs.py` | CLI lifting multi-view 2D SAM 3 text-prompt masks into 3D via camera projection, GPU depth-buffered surface visibility checking (`scatter_reduce_` `amin`), and consensus voting to export a filtered binary `.ply`. |
 | `Source_Code/sam3/segment_render.py` | CLI performing overlapping square-tile SAM 3 inference across multiple agricultural prompts on a rendered image to produce binary masks, `overlay.png`, and RGBA `cutout.png`. |
+| `Source_Code/viewer/src/plyParser.js` | Binary little-endian `.ply` parser (NaN-safe, all standard PLY numeric types), VS-Splat $48^3$ voxel occupancy + floater-penalty confidence estimator, fast preview buffer builder (`buildFilteredPlyBytes`), and physically compacted `.ply` exporter (`buildPrunedPlyBytes`). |
+| `Source_Code/viewer/src/shaders.js` | Shared GLSL + JS colormaps (`Turbo`, `Viridis`, `Inferno`, `Grayscale`), front-biased WBOIT expected depth & confidence accumulation shader, anti-aliased circular dot shader, and fullscreen colormap post-pass. |
+| `Source_Code/viewer/src/viewerEngine.js` | Three.js + Spark 2.x multi-pass rendering engine with WebGL2 `Float32` render-target accumulation (`HalfFloat` fallback), full-stage `OrbitControls`, dual-panel throttled cursor probe, auto depth-range percentile estimator, and PNG screenshot composer. |
+| `Source_Code/viewer/src/ui.js` & `src/style.css` | Precision-instrument UI controller and styles managing the toolbar, collapsible inspector, live HUD colorbar/probe/FPS telemetry, keyboard shortcuts, drag-and-drop overlay, and `.ply`/`.png` downloads. |
 
 ---
 
@@ -447,6 +501,14 @@ python Source_Code/sam3/segment_3dgs.py \
 - **Expected Outputs**:
   - `<model-dir>/sam3_preview_<prompt>.png` (or `--preview`) — 2D mask overlay sanity check on the first matched camera view.
   - `<model-dir>/point_cloud/iteration_<N>/point_cloud_<prompt>.ply` (or `--output`) — filtered binary 3DGS `.ply`.
+
+### 5. Interactive WebGL 3DGS Viewer (`Source_Code/viewer/`)
+
+- **Expected Inputs**: Any binary little-endian 3DGS `.ply` (full RGB + depth + confidence + pruning support) or `.spz`, `.sog`, `.splat`, `.ksplat` (RGB rendering via Spark 2.x).
+- **Expected Outputs**:
+  - Interactive viewport (RGB, Depth Map, Confidence Map, RGB + Depth PiP, Side-by-Side comparison) and live cursor metric probe (`Depth (m)` & `Confidence (σ)`).
+  - `<scene>_conf_<threshold>.ply` — physically pruned binary `.ply` downloaded via **Export .ply**.
+  - `<scene>_<mode>.png` — composite viewport screenshot downloaded via **PNG** (or key `P`).
 
 ---
 

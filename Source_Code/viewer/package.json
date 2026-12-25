@@ -1,0 +1,22 @@
+{
+  "name": "agri3dgs-viewer",
+  "version": "1.0.0",
+  "description": "WebGL 3D Gaussian Splatting viewer with VS-Splat confidence filtering, expected depth/confidence heatmaps, side-by-side inspection, and filtered PLY export.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@vitejs/devtools": "^0.8.3",
+    "@vitejs/devtools-rolldown": "^0.8.3",
+    "@vitejs/devtools-vite": "^0.8.3",
+    "vite": "^8.4.0"
+  },
+  "dependencies": {
+    "@sparkjsdev/spark": "^2.4.0",
+    "three": "^0.187.0"
+  }
+}

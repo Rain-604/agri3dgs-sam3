@@ -9,11 +9,12 @@ dist/
 .pytest_cache/
 .mypy_cache/
 
-# Virtual and Conda environments
+# Virtual, Conda, and Node environments
 .venv/
 venv/
 env/
 conda-meta/
+node_modules/
 
 # IDE and OS files
 .vscode/
