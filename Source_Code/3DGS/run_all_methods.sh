@@ -117,6 +117,10 @@ has_method() {
   [[ " $METHODS " == *" $1 "* ]]
 }
 
+has_pngs() {
+  [[ -d "$1" ]] && compgen -G "$1/*.png" > /dev/null
+}
+
 run_step() {
   local log_file="$1"
   shift
@@ -126,6 +130,75 @@ run_step() {
   fi
   mkdir -p "$(dirname "$log_file")"
   "$@" > "$log_file" 2>&1
+}
+
+make_gt_vs_render() {
+  local log_file="$1"
+  local gt_dir="$2"
+  local base_dir="$3"
+  local meth_dir="$4"
+  local out_dir="$5"
+  local meth_label="$6"
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "  [DRY-RUN] make_gt_vs_render ($meth_label) -> $out_dir  (> $log_file)"
+    return 0
+  fi
+  mkdir -p "$(dirname "$log_file")" "$out_dir"
+  "$PYTHON" - "$gt_dir" "$base_dir" "$meth_dir" "$out_dir" "$meth_label" > "$log_file" 2>&1 <<'PYEOF'
+import csv, sys
+from pathlib import Path
+import cv2, numpy as np
+
+gt_dir, base_dir, meth_dir, out_dir = map(Path, sys.argv[1:5])
+meth_label = sys.argv[5]
+out_dir.mkdir(parents=True, exist_ok=True)
+
+def psnr(a, b):
+    mse = float(np.mean((a.astype(np.float32) - b.astype(np.float32)) ** 2))
+    return 99.0 if mse < 1e-10 else 10.0 * np.log10((255.0 ** 2) / mse)
+
+def label_img(im, text):
+    out = im.copy()
+    s = max(0.5, min(1.0, out.shape[1] / 900.0))
+    bar = int(34 * s) + 10
+    out[:bar] = (out[:bar].astype(np.float32) * 0.45).astype(np.uint8)
+    cv2.putText(out, text, (10, int(28 * s)), cv2.FONT_HERSHEY_SIMPLEX, s, (0, 255, 100), max(1, int(2 * s)), cv2.LINE_AA)
+    return out
+
+rows = []
+for gp in sorted(gt_dir.glob("*.png")):
+    bp, mp = base_dir / gp.name, meth_dir / gp.name
+    if not (bp.exists() and mp.exists()):
+        continue
+    gt, br, mr = cv2.imread(str(gp)), cv2.imread(str(bp)), cv2.imread(str(mp))
+    if gt is None or br is None or mr is None:
+        continue
+    if mr.shape[:2] != gt.shape[:2]:
+        mr = cv2.resize(mr, (gt.shape[1], gt.shape[0]), interpolation=cv2.INTER_AREA)
+    if br.shape[:2] != gt.shape[:2]:
+        br = cv2.resize(br, (gt.shape[1], gt.shape[0]), interpolation=cv2.INTER_AREA)
+    p_base, p_meth = psnr(gt, br), psnr(gt, mr)
+    rows.append({
+        "view": gp.name,
+        "psnr_baseline": round(p_base, 3),
+        "psnr_method": round(p_meth, 3),
+        "delta_psnr": round(p_meth - p_base, 3),
+    })
+    sep = np.full((gt.shape[0], 4, 3), 255, dtype=np.uint8)
+    strip = np.hstack([
+        label_img(gt, f"GT ({gp.stem})"), sep,
+        label_img(br, f"Baseline | PSNR={p_base:.2f} dB"), sep,
+        label_img(mr, f"{meth_label} | PSNR={p_meth:.2f} dB ({p_meth - p_base:+.2f})"),
+    ])
+    cv2.imwrite(str(out_dir / f"{gp.stem}_gt_vs_render.png"), strip)
+
+if rows:
+    with (out_dir / "gt_vs_render.csv").open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=["view", "psnr_baseline", "psnr_method", "delta_psnr"])
+        w.writeheader()
+        w.writerows(rows)
+print(f"Wrote {len(rows)} gt_vs_render strips + gt_vs_render.csv -> {out_dir}")
+PYEOF
 }
 
 COMMON_TRAIN_FLAGS=(
@@ -175,7 +248,7 @@ for SRC in "${SCENES[@]}"; do
   # --------------------------------------------------------------------------
   # METHOD 0: 00_baseline (Unmodified 3DGS --eval)
   # --------------------------------------------------------------------------
-  if has_method "baseline" || [[ ! -f "$BASE_PLY" ]]; then
+  if has_method "baseline" || [[ ! -f "$BASE_PLY" ]] || ! has_pngs "$BASE_DIR/$R/renders"; then
     echo "[00_baseline] Training/preparing baseline 3DGS..."
     if [[ "$REUSE_EXISTING_BASELINE" -eq 1 && -f "$SRC/model/point_cloud/iteration_${ITERATIONS}/point_cloud.ply" && -f "$SRC/model/cfg_args" ]]; then
       if [[ "$DRY_RUN" -eq 0 ]]; then
@@ -194,12 +267,12 @@ for SRC in "${SCENES[@]}"; do
       echo "  [skip] baseline checkpoint exists"
     fi
 
-    if [[ "$FORCE" -eq 1 || ! -d "$BASE_DIR/$R/renders" ]]; then
+    if [[ "$FORCE" -eq 1 ]] || ! has_pngs "$BASE_DIR/$R/renders"; then
       run_step "$BASE_DIR/logs/render_test.log" \
         "$PYTHON" "$GS_DIR/render.py" -m "$BASE_DIR" --iteration "$ITERATIONS" --skip_train \
         || { echo "  FAILED: 00_baseline test render"; continue; }
     fi
-    if [[ "$FORCE" -eq 1 || ! -f "$BASE_DIR/results.json" ]]; then
+    if [[ "$FORCE" -eq 1 || ! -f "$BASE_DIR/results.json" ]] || grep -q "NaN" "$BASE_DIR/results.json" 2>/dev/null; then
       run_step "$BASE_DIR/logs/metrics.log" "$PYTHON" "$GS_DIR/metrics.py" -m "$BASE_DIR" || true
     fi
   fi
@@ -212,7 +285,7 @@ for SRC in "${SCENES[@]}"; do
     mkdir -p "$RM_DIR/logs" "$RM_DIR/blur_sigma" "$RM_DIR/model" "$RM_DIR/comparisons"
 
     # Render training views of baseline so estimate_blur_sigma can score every training frame
-    if [[ "$FORCE" -eq 1 || ! -d "$BASE_DIR/train/ours_${ITERATIONS}/renders" ]]; then
+    if [[ "$FORCE" -eq 1 ]] || ! has_pngs "$BASE_DIR/train/ours_${ITERATIONS}/renders"; then
       run_step "$RM_DIR/logs/render_baseline_train.log" \
         "$PYTHON" "$GS_DIR/render.py" -m "$BASE_DIR" --iteration "$ITERATIONS" --skip_test \
         || echo "  WARN: baseline train render failed"
@@ -249,7 +322,7 @@ for SRC in "${SCENES[@]}"; do
     fi
 
     if [[ "$DRY_RUN" -eq 1 || -f "$RM_PLY" ]]; then
-      if [[ "$FORCE" -eq 1 || ! -d "$RM_DIR/model/$R/renders" ]]; then
+      if [[ "$FORCE" -eq 1 ]] || ! has_pngs "$RM_DIR/model/$R/renders"; then
         run_step "$RM_DIR/logs/render.log" \
           "$PYTHON" "$GS_DIR/render.py" -m "$RM_DIR/model" --iteration "$ITERATIONS" --skip_train || true
       fi
@@ -280,7 +353,7 @@ for SRC in "${SCENES[@]}"; do
     fi
 
     if [[ "$DRY_RUN" -eq 1 || -f "$MASK_PLY" ]]; then
-      if [[ "$FORCE" -eq 1 || ! -d "$MASK_DIR/model/$R/renders" ]]; then
+      if [[ "$FORCE" -eq 1 ]] || ! has_pngs "$MASK_DIR/model/$R/renders"; then
         run_step "$MASK_DIR/logs/render.log" \
           "$PYTHON" "$GS_DIR/render.py" -m "$MASK_DIR/model" --iteration "$ITERATIONS" --skip_train || true
       fi
@@ -297,7 +370,7 @@ for SRC in "${SCENES[@]}"; do
   # --------------------------------------------------------------------------
   if has_method "edit_sh"; then
     echo "[03_edit_sh_specular_filter] Running specular_filter.py (mode=$SPEC_MODE, sigma=$SPEC_SIGMA)..."
-    mkdir -p "$SPEC_DIR/logs" "$SPEC_DIR/model/point_cloud/iteration_${ITERATIONS}" "$SPEC_DIR/before_after"
+    mkdir -p "$SPEC_DIR/logs" "$SPEC_DIR/model/point_cloud/iteration_${ITERATIONS}" "$SPEC_DIR/before_after" "$SPEC_DIR/gt_vs_render"
     SPEC_PLY="$SPEC_DIR/model/point_cloud/iteration_${ITERATIONS}/point_cloud.ply"
 
     if [[ "$DRY_RUN" -eq 0 ]]; then
@@ -315,7 +388,7 @@ for SRC in "${SCENES[@]}"; do
     fi
 
     if [[ "$DRY_RUN" -eq 1 || -f "$SPEC_PLY" ]]; then
-      if [[ "$FORCE" -eq 1 || ! -d "$SPEC_DIR/model/$R/renders" ]]; then
+      if [[ "$FORCE" -eq 1 ]] || ! has_pngs "$SPEC_DIR/model/$R/renders"; then
         run_step "$SPEC_DIR/logs/render.log" \
           "$PYTHON" "$GS_DIR/render.py" -m "$SPEC_DIR/model" --iteration "$ITERATIONS" --skip_train || true
       fi
@@ -324,6 +397,9 @@ for SRC in "${SCENES[@]}"; do
         "$PYTHON" "$TOOLS_DIR/before_after.py" \
         --a "$BASE_DIR/$R/renders" --b "$SPEC_DIR/model/$R/renders" \
         --gt "$BASE_DIR/$R/gt" --out "$SPEC_DIR/before_after" || true
+      make_gt_vs_render "$SPEC_DIR/logs/gt_vs_render.log" \
+        "$BASE_DIR/$R/gt" "$BASE_DIR/$R/renders" "$SPEC_DIR/model/$R/renders" \
+        "$SPEC_DIR/gt_vs_render" "EditSH" || true
     fi
   fi
 
@@ -362,7 +438,7 @@ for SRC in "${SCENES[@]}"; do
     fi
 
     if [[ "$DRY_RUN" -eq 1 || -f "$NORM_PLY" ]]; then
-      if [[ "$FORCE" -eq 1 || ! -d "$NORM_DIR/model/$R/renders" ]]; then
+      if [[ "$FORCE" -eq 1 ]] || ! has_pngs "$NORM_DIR/model/$R/renders"; then
         run_step "$NORM_DIR/logs/render.log" \
           "$PYTHON" "$GS_DIR/render.py" -m "$NORM_DIR/model" --iteration "$ITERATIONS" --skip_train || true
       fi
@@ -371,12 +447,15 @@ for SRC in "${SCENES[@]}"; do
         "$PYTHON" "$TOOLS_DIR/before_after.py" \
         --a "$BASE_DIR/$R/renders" --b "$NORM_DIR/model/$R/renders" \
         --gt "$BASE_DIR/$R/gt" --out "$NORM_DIR/before_after" || true
+      make_gt_vs_render "$NORM_DIR/logs/gt_vs_render.log" \
+        "$BASE_DIR/$R/gt" "$BASE_DIR/$R/renders" "$NORM_DIR/model/$R/renders" \
+        "$NORM_DIR/gt_vs_render" "OKLab" || true
       run_step "$NORM_DIR/logs/triptych.log" \
         "$PYTHON" "$TOOLS_DIR/triptych.py" \
         --gt "$BASE_DIR/$R/gt" \
         --variant "baseline=$BASE_DIR/$R/renders" \
         --variant "norm=$NORM_DIR/model/$R/renders" \
-        --out "$NORM_DIR/gt_vs_render" || true
+        --out "$NORM_DIR/triptych" || true
     fi
   fi
 
@@ -385,7 +464,7 @@ for SRC in "${SCENES[@]}"; do
   # --------------------------------------------------------------------------
   if has_method "prune"; then
     echo "[05_prune_gaussians] Pruning 3D Gaussians (F3=$PRUNE_F3, ablation=$RUN_PRUNE_ABLATION)..."
-    mkdir -p "$PRUNE_DIR/logs" "$PRUNE_DIR/pruned/point_cloud/iteration_${ITERATIONS}"
+    mkdir -p "$PRUNE_DIR/logs" "$PRUNE_DIR/pruned/point_cloud/iteration_${ITERATIONS}" "$PRUNE_DIR/gt_vs_render"
     PRUNE_PLY="$PRUNE_DIR/pruned/point_cloud/iteration_${ITERATIONS}/point_cloud.ply"
 
     if [[ "$DRY_RUN" -eq 0 ]]; then
@@ -406,11 +485,14 @@ for SRC in "${SCENES[@]}"; do
     fi
 
     if [[ "$DRY_RUN" -eq 1 || -f "$PRUNE_PLY" ]]; then
-      if [[ "$FORCE" -eq 1 || ! -d "$PRUNE_DIR/pruned/$R/renders" ]]; then
+      if [[ "$FORCE" -eq 1 ]] || ! has_pngs "$PRUNE_DIR/pruned/$R/renders"; then
         run_step "$PRUNE_DIR/logs/render_pruned.log" \
           "$PYTHON" "$GS_DIR/render.py" -m "$PRUNE_DIR/pruned" --iteration "$ITERATIONS" --skip_train || true
       fi
       run_step "$PRUNE_DIR/logs/metrics_pruned.log" "$PYTHON" "$GS_DIR/metrics.py" -m "$PRUNE_DIR/pruned" || true
+      make_gt_vs_render "$PRUNE_DIR/logs/gt_vs_render.log" \
+        "$BASE_DIR/$R/gt" "$BASE_DIR/$R/renders" "$PRUNE_DIR/pruned/$R/renders" \
+        "$PRUNE_DIR/gt_vs_render" "Pruned" || true
     fi
 
     if [[ "$RUN_PRUNE_ABLATION" -eq 1 ]]; then
@@ -434,7 +516,7 @@ for SRC in "${SCENES[@]}"; do
             --ply_path "$BASE_PLY" --colmap_dir "$SPARSE_DIR" --images_dir "$SRC/images" \
             --exclude_test llff ${ABL_ARGS[$v]} --output_path "$VPLY" || continue
         fi
-        if [[ "$FORCE" -eq 1 || ! -d "$VDIR/$R/renders" ]]; then
+        if [[ "$FORCE" -eq 1 ]] || ! has_pngs "$VDIR/$R/renders"; then
           run_step "$PRUNE_DIR/logs/render_${v}.log" \
             "$PYTHON" "$GS_DIR/render.py" -m "$VDIR" --iteration "$ITERATIONS" --skip_train || continue
         fi
@@ -459,13 +541,13 @@ for SRC in "${SCENES[@]}"; do
   # STAGE 6: 06_summary (Unified Cross-Method Paired Comparison & Table)
   # --------------------------------------------------------------------------
   echo "[06_summary] Building unified cross-method comparison for $SCENE_NAME..."
-  if [[ "$DRY_RUN" -eq 0 && -d "$BASE_DIR/$R/gt" ]]; then
+  if [[ "$DRY_RUN" -eq 0 ]] && has_pngs "$BASE_DIR/$R/gt" && has_pngs "$BASE_DIR/$R/renders"; then
     ALL_VARIANTS=(--variant "baseline=$BASE_DIR/$R/renders")
-    [[ -d "$RM_DIR/model/$R/renders" ]] && ALL_VARIANTS+=(--variant "remove_views=$RM_DIR/model/$R/renders")
-    [[ -d "$MASK_DIR/model/$R/renders" ]] && ALL_VARIANTS+=(--variant "mask_sharp=$MASK_DIR/model/$R/renders")
-    [[ -d "$SPEC_DIR/model/$R/renders" ]] && ALL_VARIANTS+=(--variant "edit_sh=$SPEC_DIR/model/$R/renders")
-    [[ -d "$NORM_DIR/model/$R/renders" ]] && ALL_VARIANTS+=(--variant "adaptive_brightness=$NORM_DIR/model/$R/renders")
-    [[ -d "$PRUNE_DIR/pruned/$R/renders" ]] && ALL_VARIANTS+=(--variant "prune=$PRUNE_DIR/pruned/$R/renders")
+    has_pngs "$RM_DIR/model/$R/renders" && ALL_VARIANTS+=(--variant "remove_views=$RM_DIR/model/$R/renders")
+    has_pngs "$MASK_DIR/model/$R/renders" && ALL_VARIANTS+=(--variant "mask_sharp=$MASK_DIR/model/$R/renders")
+    has_pngs "$SPEC_DIR/model/$R/renders" && ALL_VARIANTS+=(--variant "edit_sh=$SPEC_DIR/model/$R/renders")
+    has_pngs "$NORM_DIR/model/$R/renders" && ALL_VARIANTS+=(--variant "adaptive_brightness=$NORM_DIR/model/$R/renders")
+    has_pngs "$PRUNE_DIR/pruned/$R/renders" && ALL_VARIANTS+=(--variant "prune=$PRUNE_DIR/pruned/$R/renders")
 
     if [[ ${#ALL_VARIANTS[@]} -gt 2 ]]; then
       run_step "$SUM_DIR/logs/compare_all.log" \
