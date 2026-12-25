@@ -64,8 +64,9 @@ class _BaselineVariant:
 
 
 def load_variant():
-    """Load Variant from external variant_hooks if available, else fall back for baseline."""
-    tools_dir = os.getenv("FAILURE_TOOLS_DIR", "")
+    """Load Variant from failure_tools (FAILURE_TOOLS_DIR or sibling ../failure_tools)."""
+    default_tools = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "failure_tools"))
+    tools_dir = os.getenv("FAILURE_TOOLS_DIR", "") or default_tools
     if tools_dir and os.path.isdir(tools_dir) and tools_dir not in sys.path:
         sys.path.insert(0, tools_dir)
 
@@ -94,14 +95,27 @@ def filter_train_cameras(scene: Scene):
     with open(keep_file, "r", encoding="utf-8") as fp:
         keep_stems = set(fp.read().split())
 
+    train_sorted = sorted(train_cams, key=lambda c: c.image_name)
     all_sorted = sorted(train_cams + scene.getTestCameras(), key=lambda c: c.image_name)
-    idx_to_name = {f"{i:05d}": c.image_name for i, c in enumerate(all_sorted)}
-    allowed_names = keep_stems | {idx_to_name[s] for s in keep_stems if s in idx_to_name}
+    train_idx_to_name = {f"{i:05d}": c.image_name for i, c in enumerate(train_sorted)}
+    all_idx_to_name = {f"{i:05d}": c.image_name for i, c in enumerate(all_sorted)}
 
-    filtered = [c for c in train_cams if c.image_name in allowed_names]
+    # Prefer direct image_name/stem matches; fall back to 0-indexed train render IDs if numeric stems are given.
+    def cam_stem(cam) -> str:
+        return os.path.splitext(os.path.basename(cam.image_name))[0]
+
+    direct = [c for c in train_cams if c.image_name in keep_stems or cam_stem(c) in keep_stems]
+    if direct:
+        filtered = direct
+    else:
+        allowed_names = {train_idx_to_name[s] for s in keep_stems if s in train_idx_to_name}
+        if not allowed_names:
+            allowed_names = {all_idx_to_name[s] for s in keep_stems if s in all_idx_to_name}
+        filtered = [c for c in train_cams if c.image_name in allowed_names]
+
     if filtered:
         print(
-            f"[KEEP_FRAMES] Filtered training cameras: {len(filtered)} kept "
+            f"[KEEP_FRAMES] Filtered training cameras: {len(filtered)}/{len(train_cams)} kept "
             f"(test cameras unchanged: {len(scene.getTestCameras())})"
         )
         return filtered

@@ -62,6 +62,8 @@ The `Source_Code/` directory is organised into three self-contained modules:
     │   ├── 3dgs_pipeline.py                   # Batch Dogtooth strawberry 3DGS pipeline (copy -> convert -> train)
     │   ├── automate.py                        # Single-scene 3DGS wrapper (default 30,000 iterations)
     │   ├── automate_EPS.py                    # Single-scene EPS drone footage wrapper (default 7,000 iterations)
+    │   ├── run_all_methods.sh                 # Single-command master pipeline running ALL 6 methods into separate folders
+    │   ├── failure_tools/                     # 18 failure analysis, filtering, SH-editing, OKLab normalization & pruning tools
     │   └── gaussian-splatting/                # Aligned to yhyhdyb/vast-gaussian-splatting + custom scripts
     │       ├── .gitmodules                    # Upstream submodule URLs (diff-gaussian-rasterization, simple-knn, SIBR)
     │       ├── environment.yml                # Conda environment specification
@@ -355,19 +357,31 @@ python compare_renders.py \
   --num-samples 6
 ```
 
-You can also run the cleaned batch shell workflows from `Source_Code/3DGS/gaussian-splatting/`:
+You can run **all 6 methods in one command** with each method isolated into its own output folder (`00_baseline/`, `01_remove_failure_views/`, `02_specular_mask_sharp/`, `03_edit_sh_specular_filter/`, `04_adaptive_brightness_oklab/`, `05_prune_gaussians/`, `06_summary/`) plus a master `all_methods_summary.csv`:
 
 ```bash
-# Single scene baseline vs. mask variant (set FAILURE_TOOLS_DIR if using VARIANT=mask)
-PYTHON=$(which python) FAILURE_TOOLS_DIR=/path/to/failure_tools \
-  ./run_all.sh /path/to/scene /path/to/output_root
+# Run all methods on one scene OR on every scene inside a dataset directory
+PYTHON=$(which python) ./Source_Code/3DGS/run_all_methods.sh /path/to/scene_or_dataset ./all_methods_results
+
+# Dry-run preview (prints planned commands without running)
+DRY_RUN=1 ./Source_Code/3DGS/run_all_methods.sh /path/to/scene ./all_methods_results
+
+# Run only a chosen subset of methods
+METHODS="baseline remove_views edit_sh adaptive_brightness" \
+  PYTHON=$(which python) ./Source_Code/3DGS/run_all_methods.sh /path/to/scene ./all_methods_results
+```
+
+You can also run the individual shell workflows from `Source_Code/3DGS/gaussian-splatting/`:
+
+```bash
+# Single scene baseline vs. mask variant
+PYTHON=$(which python) ./run_all.sh /path/to/scene /path/to/output_root
 
 # All scenes under a hemispherical_lightfields folder
-PYTHON=$(which python) FAILURE_TOOLS_DIR=/path/to/failure_tools \
-  ./run_all_compare.sh /path/to/hemispherical_lightfields /path/to/variants_root
+PYTHON=$(which python) ./run_all_compare.sh /path/to/hemispherical_lightfields /path/to/variants_root
 
-# EPS drone footage ablations (diagnostics run automatically when FAILURE_TOOLS_DIR is set)
-PYTHON=$(which python) ./run_drone_variants.sh /path/to/EPS_drone_footage/scene_0568
+# EPS drone footage ablations & diagnostics
+PYTHON=$(which python) FAILURE_TOOLS_DIR=../failure_tools ./run_drone_variants.sh /path/to/EPS_drone_footage/scene_0568
 ```
 
 ### 5. Segment a Single 2D Rendered Image with SAM 3 (`segment_render.py`)
@@ -515,7 +529,7 @@ Open the local URL printed by Vite in a WebGL2 browser, then drag-and-drop any t
 ## Known Limitations
 
 1. **Compiled CUDA Submodules Must Be Built Locally**: `submodules/diff-gaussian-rasterization` (commit `59f5f77e3ddbac3ed9db93ec2cfe99ed6c5d121d`) and `submodules/simple-knn` (commit `44f764299fa305faf6ec5ebd99939e0508331503`) are not vendored as source binaries and must be cloned and compiled against your local CUDA/PyTorch toolkit (see [Installation Instructions](#installation-instructions)). Using a newer Oct-2024 `diff-gaussian-rasterization` build will conflict with `yhyhdyb/vast-gaussian-splatting`'s 2-tuple rasterizer return signature.
-2. **External `failure_tools/` Not Included**: Custom non-baseline training hooks (`VARIANT=mask`, `VARIANT=defocus` in `train_variant.py`) and drone blur/confidence-interval diagnostic scripts in `run_drone_variants.sh` depend on an external `failure_tools/` folder supplied via `FAILURE_TOOLS_DIR`. Baseline training (`VARIANT=baseline`) and `KEEP_FRAMES` filtering work without it.
+2. **Depth-Mode Defocus Requires Depth-Output Rasterizer**: In `Source_Code/3DGS/failure_tools/variant_hooks.py`, `VARIANT=mask` and `DEFOCUS_MODE=uniform VARIANT=defocus` run natively on `yhyhdyb/vast-gaussian-splatting`, whereas `DEFOCUS_MODE=depth` requires a rasterizer returning `render_pkg["depth"]`.
 3. **Upstream VastGaussian `main.py` Hardcoded Paths**: `Source_Code/3DGS/gaussian-splatting/main.py` (copied directly from `yhyhdyb/vast-gaussian-splatting`) contains hardcoded example paths from the original VastGaussian fork author; edit those paths if using `main.py` for spatial tile partitioning.
 4. **Bounding-Box Cropping in `Scene.save()`**: Following `yhyhdyb/vast-gaussian-splatting`, `Scene.save()` crops saved Gaussians to the axis-aligned bounding box of `input.ply` (designed for VastGaussian tile merging). If you need uncropped Gaussians outside the sparse COLMAP point-cloud bounds, call `self.gaussians.save_ply(...)` directly in `scene/__init__.py`.
 5. **Multi-Camera Survey Scans vs. Single-Camera COLMAP**: As noted in `3dgs_pipeline.py`, `survey_scans/` datasets come from a multi-camera array with varying per-camera intrinsics, whereas `convert.py` runs COLMAP with `--ImageReader.single_camera 1` and `exhaustive_matcher`, which can cause slow matching and degraded reconstructions on large survey scans.
