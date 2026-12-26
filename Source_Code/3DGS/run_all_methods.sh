@@ -282,7 +282,7 @@ for SRC in "${SCENES[@]}"; do
   # --------------------------------------------------------------------------
   if has_method "remove_views"; then
     echo "[01_remove_failure_views] Scoring training views & retraining without failure frames..."
-    mkdir -p "$RM_DIR/logs" "$RM_DIR/blur_sigma" "$RM_DIR/model" "$RM_DIR/comparisons"
+    mkdir -p "$RM_DIR/logs" "$RM_DIR/blur_sigma" "$RM_DIR/model" "$RM_DIR/comparisons" "$RM_DIR/before_after" "$RM_DIR/gt_vs_render"
 
     # Render training views of baseline so estimate_blur_sigma can score every training frame
     if [[ "$FORCE" -eq 1 ]] || ! has_pngs "$BASE_DIR/train/ours_${ITERATIONS}/renders"; then
@@ -331,6 +331,13 @@ for SRC in "${SCENES[@]}"; do
         "$PYTHON" "$GS_DIR/compare_renders.py" \
         --ours "$RM_DIR/model" --baseline "$BASE_DIR" --iteration "$ITERATIONS" \
         --out-dir "$RM_DIR/comparisons" --num-samples 6 || true
+      run_step "$RM_DIR/logs/before_after.log" \
+        "$PYTHON" "$TOOLS_DIR/before_after.py" \
+        --a "$BASE_DIR/$R/renders" --b "$RM_DIR/model/$R/renders" \
+        --gt "$BASE_DIR/$R/gt" --label-b "remove_views" --out "$RM_DIR/before_after" || true
+      make_gt_vs_render "$RM_DIR/logs/gt_vs_render.log" \
+        "$BASE_DIR/$R/gt" "$BASE_DIR/$R/renders" "$RM_DIR/model/$R/renders" \
+        "$RM_DIR/gt_vs_render" "RemoveViews" || true
     fi
   fi
 
@@ -339,7 +346,7 @@ for SRC in "${SCENES[@]}"; do
   # --------------------------------------------------------------------------
   if has_method "mask_sharp"; then
     echo "[02_specular_mask_sharp] Training specular-mask + finer densification (grad_thr=$MASK_DENSIFY)..."
-    mkdir -p "$MASK_DIR/logs" "$MASK_DIR/model" "$MASK_DIR/comparisons"
+    mkdir -p "$MASK_DIR/logs" "$MASK_DIR/model" "$MASK_DIR/comparisons" "$MASK_DIR/before_after" "$MASK_DIR/gt_vs_render"
     MASK_PLY="$MASK_DIR/model/point_cloud/iteration_${ITERATIONS}/point_cloud.ply"
 
     if [[ "$FORCE" -eq 1 || ! -f "$MASK_PLY" ]]; then
@@ -362,6 +369,13 @@ for SRC in "${SCENES[@]}"; do
         "$PYTHON" "$GS_DIR/compare_renders.py" \
         --ours "$MASK_DIR/model" --baseline "$BASE_DIR" --iteration "$ITERATIONS" \
         --out-dir "$MASK_DIR/comparisons" --num-samples 6 || true
+      run_step "$MASK_DIR/logs/before_after.log" \
+        "$PYTHON" "$TOOLS_DIR/before_after.py" \
+        --a "$BASE_DIR/$R/renders" --b "$MASK_DIR/model/$R/renders" \
+        --gt "$BASE_DIR/$R/gt" --label-b "mask_sharp" --out "$MASK_DIR/before_after" || true
+      make_gt_vs_render "$MASK_DIR/logs/gt_vs_render.log" \
+        "$BASE_DIR/$R/gt" "$BASE_DIR/$R/renders" "$MASK_DIR/model/$R/renders" \
+        "$MASK_DIR/gt_vs_render" "MaskSharp" || true
     fi
   fi
 
@@ -396,7 +410,7 @@ for SRC in "${SCENES[@]}"; do
       run_step "$SPEC_DIR/logs/before_after.log" \
         "$PYTHON" "$TOOLS_DIR/before_after.py" \
         --a "$BASE_DIR/$R/renders" --b "$SPEC_DIR/model/$R/renders" \
-        --gt "$BASE_DIR/$R/gt" --out "$SPEC_DIR/before_after" || true
+        --gt "$BASE_DIR/$R/gt" --label-b "edit_sh" --out "$SPEC_DIR/before_after" || true
       make_gt_vs_render "$SPEC_DIR/logs/gt_vs_render.log" \
         "$BASE_DIR/$R/gt" "$BASE_DIR/$R/renders" "$SPEC_DIR/model/$R/renders" \
         "$SPEC_DIR/gt_vs_render" "EditSH" || true
@@ -446,7 +460,7 @@ for SRC in "${SCENES[@]}"; do
       run_step "$NORM_DIR/logs/before_after.log" \
         "$PYTHON" "$TOOLS_DIR/before_after.py" \
         --a "$BASE_DIR/$R/renders" --b "$NORM_DIR/model/$R/renders" \
-        --gt "$BASE_DIR/$R/gt" --out "$NORM_DIR/before_after" || true
+        --gt "$BASE_DIR/$R/gt" --label-b "oklab" --out "$NORM_DIR/before_after" || true
       make_gt_vs_render "$NORM_DIR/logs/gt_vs_render.log" \
         "$BASE_DIR/$R/gt" "$BASE_DIR/$R/renders" "$NORM_DIR/model/$R/renders" \
         "$NORM_DIR/gt_vs_render" "OKLab" || true
@@ -464,7 +478,7 @@ for SRC in "${SCENES[@]}"; do
   # --------------------------------------------------------------------------
   if has_method "prune"; then
     echo "[05_prune_gaussians] Pruning 3D Gaussians (F3=$PRUNE_F3, ablation=$RUN_PRUNE_ABLATION)..."
-    mkdir -p "$PRUNE_DIR/logs" "$PRUNE_DIR/pruned/point_cloud/iteration_${ITERATIONS}" "$PRUNE_DIR/gt_vs_render"
+    mkdir -p "$PRUNE_DIR/logs" "$PRUNE_DIR/pruned/point_cloud/iteration_${ITERATIONS}" "$PRUNE_DIR/before_after" "$PRUNE_DIR/gt_vs_render"
     PRUNE_PLY="$PRUNE_DIR/pruned/point_cloud/iteration_${ITERATIONS}/point_cloud.ply"
 
     if [[ "$DRY_RUN" -eq 0 ]]; then
@@ -490,6 +504,10 @@ for SRC in "${SCENES[@]}"; do
           "$PYTHON" "$GS_DIR/render.py" -m "$PRUNE_DIR/pruned" --iteration "$ITERATIONS" --skip_train || true
       fi
       run_step "$PRUNE_DIR/logs/metrics_pruned.log" "$PYTHON" "$GS_DIR/metrics.py" -m "$PRUNE_DIR/pruned" || true
+      run_step "$PRUNE_DIR/logs/before_after.log" \
+        "$PYTHON" "$TOOLS_DIR/before_after.py" \
+        --a "$BASE_DIR/$R/renders" --b "$PRUNE_DIR/pruned/$R/renders" \
+        --gt "$BASE_DIR/$R/gt" --label-b "prune" --out "$PRUNE_DIR/before_after" || true
       make_gt_vs_render "$PRUNE_DIR/logs/gt_vs_render.log" \
         "$BASE_DIR/$R/gt" "$BASE_DIR/$R/renders" "$PRUNE_DIR/pruned/$R/renders" \
         "$PRUNE_DIR/gt_vs_render" "Pruned" || true
@@ -572,19 +590,30 @@ if [[ "$DRY_RUN" -eq 0 ]]; then
   echo "Master Summary Across All Scenes & Methods"
   echo "========================================================================"
   "$PYTHON" - "$OUT_ROOT" "$ITERATIONS" <<'PYEOF'
-import csv, json, sys
+import csv, json, math, sys
 from pathlib import Path
 
 out_root = Path(sys.argv[1])
 iteration = int(sys.argv[2])
 
 METHOD_DIRS = [
-    ("00_baseline", "00_baseline"),
-    ("01_remove_failure_views", "01_remove_failure_views/model"),
-    ("02_specular_mask_sharp", "02_specular_mask_sharp/model"),
-    ("03_edit_sh_specular_filter", "03_edit_sh_specular_filter/model"),
-    ("04_adaptive_brightness_oklab", "04_adaptive_brightness_oklab/model"),
-    ("05_prune_gaussians", "05_prune_gaussians/pruned"),
+    ("00_baseline", "00_baseline", None),
+    ("01_remove_failure_views", "01_remove_failure_views/model", "01_remove_failure_views/before_after/before_after.csv"),
+    ("02_specular_mask_sharp", "02_specular_mask_sharp/model", "02_specular_mask_sharp/before_after/before_after.csv"),
+    ("03_edit_sh_specular_filter", "03_edit_sh_specular_filter/model", "03_edit_sh_specular_filter/before_after/before_after.csv"),
+    ("04_adaptive_brightness_oklab", "04_adaptive_brightness_oklab/model", "04_adaptive_brightness_oklab/before_after/before_after.csv"),
+    ("05_prune_gaussians", "05_prune_gaussians/pruned", "05_prune_gaussians/before_after/before_after.csv"),
+]
+
+MASK_METRICS = [
+    "gt_bright_pct", "orig_bright_pct", "mod_bright_pct", "changed_px",
+    "psnr_orig", "psnr_mod", "delta_psnr",
+    "mae_orig", "mae_mod", "delta_mae",
+    "mae_in_bright_orig", "mae_in_bright_mod", "delta_mae_in_bright",
+    "mae_out_bright_orig", "mae_out_bright_mod", "delta_mae_out_bright",
+    "edit_in_bright_recall", "edit_in_bright_precision", "edit_vs_bright_iou",
+    "mean_change_in_bright", "mean_change_out_bright",
+    "white_before", "white_after", "p99_over_p50_before", "p99_over_p50_after",
 ]
 
 def ply_vertex_count(ply_path: Path):
@@ -599,27 +628,57 @@ def ply_vertex_count(ply_path: Path):
                 break
     return ""
 
+def mean_csv_cols(csv_path: Path, cols):
+    if not csv_path.is_file():
+        return None
+    with csv_path.open("r", encoding="utf-8", newline="") as f:
+        rs = list(csv.DictReader(f))
+    if not rs:
+        return None
+    out = {}
+    for c in cols:
+        vals = []
+        for r in rs:
+            v = r.get(c, "")
+            if v != "" and v is not None:
+                try:
+                    fv = float(v)
+                    if math.isfinite(fv):
+                        vals.append(fv)
+                except ValueError:
+                    pass
+        out[c] = round(sum(vals) / len(vals), 5) if vals else ""
+    return out
+
 rows = []
+mask_rows = []
 for scene_dir in sorted(p for p in out_root.iterdir() if p.is_dir()):
     scene_rows = []
-    for label, rel in METHOD_DIRS:
+    scene_mask_rows = []
+    for label, rel, ba_rel in METHOD_DIRS:
         mdir = scene_dir / rel
         res_file = mdir / "results.json"
-        if not res_file.is_file():
-            continue
-        data = json.loads(res_file.read_text(encoding="utf-8"))
-        metrics = next(iter(data.values()), {})
-        ply = mdir / "point_cloud" / f"iteration_{iteration}" / "point_cloud.ply"
-        row = {
-            "scene": scene_dir.name,
-            "method": label,
-            "gaussians": ply_vertex_count(ply),
-            "psnr": round(float(metrics.get("PSNR", 0.0)), 4),
-            "ssim": round(float(metrics.get("SSIM", 0.0)), 4),
-            "lpips": round(float(metrics.get("LPIPS", 0.0)), 4),
-        }
-        scene_rows.append(row)
-        rows.append(row)
+        if res_file.is_file():
+            data = json.loads(res_file.read_text(encoding="utf-8"))
+            metrics = next(iter(data.values()), {})
+            ply = mdir / "point_cloud" / f"iteration_{iteration}" / "point_cloud.ply"
+            row = {
+                "scene": scene_dir.name,
+                "method": label,
+                "gaussians": ply_vertex_count(ply),
+                "psnr": round(float(metrics.get("PSNR", 0.0)), 4),
+                "ssim": round(float(metrics.get("SSIM", 0.0)), 4),
+                "lpips": round(float(metrics.get("LPIPS", 0.0)), 4),
+            }
+            scene_rows.append(row)
+            rows.append(row)
+
+        if ba_rel:
+            ba_means = mean_csv_cols(scene_dir / ba_rel, MASK_METRICS)
+            if ba_means is not None:
+                mrow = {"scene": scene_dir.name, "method": label, **ba_means}
+                scene_mask_rows.append(mrow)
+                mask_rows.append(mrow)
 
     if scene_rows:
         scene_csv = scene_dir / "06_summary" / "summary_table.csv"
@@ -628,6 +687,14 @@ for scene_dir in sorted(p for p in out_root.iterdir() if p.is_dir()):
             w = csv.DictWriter(fp, fieldnames=["scene", "method", "gaussians", "psnr", "ssim", "lpips"])
             w.writeheader()
             w.writerows(scene_rows)
+
+    if scene_mask_rows:
+        sm_csv = scene_dir / "06_summary" / "mask_evaluation_table.csv"
+        sm_csv.parent.mkdir(parents=True, exist_ok=True)
+        with sm_csv.open("w", newline="", encoding="utf-8") as fp:
+            w = csv.DictWriter(fp, fieldnames=["scene", "method"] + MASK_METRICS)
+            w.writeheader()
+            w.writerows(scene_mask_rows)
 
 if rows:
     master_csv = out_root / "all_methods_summary.csv"
@@ -643,5 +710,13 @@ if rows:
     print(f"\nSaved master summary CSV -> {master_csv}")
 else:
     print("No results.json files found yet.")
+
+if mask_rows:
+    mask_csv = out_root / "all_methods_mask_evaluation.csv"
+    with mask_csv.open("w", newline="", encoding="utf-8") as fp:
+        w = csv.DictWriter(fp, fieldnames=["scene", "method"] + MASK_METRICS)
+        w.writeheader()
+        w.writerows(mask_rows)
+    print(f"Saved master mask-evaluation CSV -> {mask_csv}")
 PYEOF
 fi
