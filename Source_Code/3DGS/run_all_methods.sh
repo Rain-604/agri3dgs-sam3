@@ -34,6 +34,7 @@
 #   FORCE                   1 = overwrite/re-run existing outputs (default: 0, resumable)
 #   DRY_RUN                 1 = print commands only, do not execute (default: 0)
 #   REUSE_EXISTING_BASELINE 1 = symlink <scene>/model/point_cloud if present (default: 0)
+#   BEFORE_AFTER_ALL_FRAMES 1 = render 3x4 diagnostic grid for ALL test frames (default: 1; 0 = top 6)
 #
 #   Method 1 (Remove Failure Views):
 #     MIN_PSNR=18.0   MAX_MSE=0.008   REMOVE_VIEWS_VARIANT=mask   REMOVE_VIEWS_DENSIFY=0.00015
@@ -57,6 +58,10 @@ METHODS="${METHODS:-baseline remove_views mask_sharp edit_sh adaptive_brightness
 FORCE="${FORCE:-0}"
 DRY_RUN="${DRY_RUN:-0}"
 REUSE_EXISTING_BASELINE="${REUSE_EXISTING_BASELINE:-0}"
+BEFORE_AFTER_ALL_FRAMES="${BEFORE_AFTER_ALL_FRAMES:-1}"
+
+BA_EXTRA=()
+[[ "$BEFORE_AFTER_ALL_FRAMES" -eq 1 ]] && BA_EXTRA=(--all-frames)
 
 # Method-specific hyperparameters
 MIN_PSNR="${MIN_PSNR:-18.0}"
@@ -332,7 +337,7 @@ for SRC in "${SCENES[@]}"; do
         --ours "$RM_DIR/model" --baseline "$BASE_DIR" --iteration "$ITERATIONS" \
         --out-dir "$RM_DIR/comparisons" --num-samples 6 || true
       run_step "$RM_DIR/logs/before_after.log" \
-        "$PYTHON" "$TOOLS_DIR/before_after.py" \
+        "$PYTHON" "$TOOLS_DIR/before_after.py" ${BA_EXTRA[@]+"${BA_EXTRA[@]}"} \
         --a "$BASE_DIR/$R/renders" --b "$RM_DIR/model/$R/renders" \
         --gt "$BASE_DIR/$R/gt" --label-b "remove_views" --out "$RM_DIR/before_after" || true
       make_gt_vs_render "$RM_DIR/logs/gt_vs_render.log" \
@@ -370,7 +375,7 @@ for SRC in "${SCENES[@]}"; do
         --ours "$MASK_DIR/model" --baseline "$BASE_DIR" --iteration "$ITERATIONS" \
         --out-dir "$MASK_DIR/comparisons" --num-samples 6 || true
       run_step "$MASK_DIR/logs/before_after.log" \
-        "$PYTHON" "$TOOLS_DIR/before_after.py" \
+        "$PYTHON" "$TOOLS_DIR/before_after.py" ${BA_EXTRA[@]+"${BA_EXTRA[@]}"} \
         --a "$BASE_DIR/$R/renders" --b "$MASK_DIR/model/$R/renders" \
         --gt "$BASE_DIR/$R/gt" --label-b "mask_sharp" --out "$MASK_DIR/before_after" || true
       make_gt_vs_render "$MASK_DIR/logs/gt_vs_render.log" \
@@ -408,7 +413,7 @@ for SRC in "${SCENES[@]}"; do
       fi
       run_step "$SPEC_DIR/logs/metrics.log" "$PYTHON" "$GS_DIR/metrics.py" -m "$SPEC_DIR/model" || true
       run_step "$SPEC_DIR/logs/before_after.log" \
-        "$PYTHON" "$TOOLS_DIR/before_after.py" \
+        "$PYTHON" "$TOOLS_DIR/before_after.py" ${BA_EXTRA[@]+"${BA_EXTRA[@]}"} \
         --a "$BASE_DIR/$R/renders" --b "$SPEC_DIR/model/$R/renders" \
         --gt "$BASE_DIR/$R/gt" --label-b "edit_sh" --out "$SPEC_DIR/before_after" || true
       make_gt_vs_render "$SPEC_DIR/logs/gt_vs_render.log" \
@@ -458,7 +463,7 @@ for SRC in "${SCENES[@]}"; do
       fi
       run_step "$NORM_DIR/logs/metrics.log" "$PYTHON" "$GS_DIR/metrics.py" -m "$NORM_DIR/model" || true
       run_step "$NORM_DIR/logs/before_after.log" \
-        "$PYTHON" "$TOOLS_DIR/before_after.py" \
+        "$PYTHON" "$TOOLS_DIR/before_after.py" ${BA_EXTRA[@]+"${BA_EXTRA[@]}"} \
         --a "$BASE_DIR/$R/renders" --b "$NORM_DIR/model/$R/renders" \
         --gt "$BASE_DIR/$R/gt" --label-b "oklab" --out "$NORM_DIR/before_after" || true
       make_gt_vs_render "$NORM_DIR/logs/gt_vs_render.log" \
@@ -505,7 +510,7 @@ for SRC in "${SCENES[@]}"; do
       fi
       run_step "$PRUNE_DIR/logs/metrics_pruned.log" "$PYTHON" "$GS_DIR/metrics.py" -m "$PRUNE_DIR/pruned" || true
       run_step "$PRUNE_DIR/logs/before_after.log" \
-        "$PYTHON" "$TOOLS_DIR/before_after.py" \
+        "$PYTHON" "$TOOLS_DIR/before_after.py" ${BA_EXTRA[@]+"${BA_EXTRA[@]}"} \
         --a "$BASE_DIR/$R/renders" --b "$PRUNE_DIR/pruned/$R/renders" \
         --gt "$BASE_DIR/$R/gt" --label-b "prune" --out "$PRUNE_DIR/before_after" || true
       make_gt_vs_render "$PRUNE_DIR/logs/gt_vs_render.log" \
